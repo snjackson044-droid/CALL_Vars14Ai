@@ -50,6 +50,25 @@ sh scripts/call-vars-check.sh
 That script mirrors the workflow exactly: same compiler flags, same
 two smoke tests, same expected output. Run it before pushing.
 
+The check script now also has three more smoke tests, added with the
+fox's character-bar upgrade — they are in the script but **not yet
+mirrored in `.github/workflows/call-vars.yml`** (workflow files cannot
+be pushed through the API; update it on the GitHub website the same
+way as above):
+
+4. **Smoke test 4 — Fox memory** — teaches the fox a name and a fact
+   in a temp directory, then starts a second run and checks the name
+   and fact are still remembered, and that `call_vars_memory.txt`
+   holds them.
+5. **Smoke test 5 — Fox ecosystem, opinions, no-guess fallback** —
+   checks the FoxMail answer, the AI opinion, the "Not automatically"
+   agreement reply, and that an unanswerable line gets the honest
+   "will not guess at it" reply.
+6. **Smoke test 6 — Fox live news and weather** — checks the top
+   stories and the Flint forecast come back live. These two accept
+   either the live answer or the honest "could not reach" message, so
+   a network blip on the runner does not turn the build red.
+
 ## Adding the workflow file
 
 The workflow file itself cannot be pushed by Muse through the GitHub

@@ -44,10 +44,36 @@ Preferred: set `OPENAI_API_KEY` in the process environment before launching Call
 - Microphone PCM16 24 kHz mono streaming and PCM output playback (requires audio devices supporting this exact format)
 - Periodic JPEG camera still frames added to the conversation while camera is enabled
 - Text chat
-- Local `/math 12 * 4` calculator
+- Local `/math 12 * 4` calculator — shows StandardMath and FoxMath side by side
 - Local `/draft ...` draft log
 - Local timestamped application log under Qt's AppDataLocation
 - FOX listening/speaking status display
+
+### The fox, upgraded to the character bar
+
+- **Remembers you** — `/remember <fact>` and `/name <name>` (or just
+  "my name is ...") save to `callvars-memory.txt` in the app data
+  directory, across sessions. `/memory` or "what do you remember"
+  recalls it, and the live session is told what the fox remembers.
+- **Live news and weather** — `/news` fetches the top 6 Google News
+  headlines; `/weather [city]` fetches the live Open-Meteo forecast
+  (Flint, Michigan by default; `/weather Paris tomorrow` works too).
+  Both are keyless; a failed fetch says so plainly, never invented.
+- **Knows the ecosystem** — "tell me about FoxMail", "what is the
+  three-leg hub", "what is OmniWeaver" are answered locally from the
+  fox's bundled knowledge of Saul's projects, and the same knowledge
+  goes into the live session instructions.
+- **Has views** — "what do you think about AI" or "do you agree" are
+  answered with honest opinions when offline (the live model carries
+  the same stances when connected). Agreement is earned, never
+  automatic.
+- **3D-7D space** — `/move <axis 0-6> <amount>`, `/rotate <a> <b>
+  <degrees>`, `/dims <3-7>`, `/where` move the fox through 3D-7D
+  space using the same engine as the C++ console program
+  (`FoxSpatial.h`, pure C++17, unit-tested standalone).
+- **Directive in the brain** — the live session instructions now carry
+  "Serve, build, protect, and elevate without harm" and the
+  curious, conversational, quick-witted personality bar.
 
 ## Known limitations / next steps
 

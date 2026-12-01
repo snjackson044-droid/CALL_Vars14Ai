@@ -37,5 +37,34 @@ echo "$output" | grep "Fox position:" | grep -q "2 0 0 0"
 echo "$output" | grep -q "CALL-VARS shutdown complete"
 echo "Smoke test 3 OK."
 
+echo "Smoke test 4: Fox memory (teach, recall, persist)..."
+memdir=$(mktemp -d)
+cp /tmp/call_vars_check "$memdir/call_vars"
+output=$(cd "$memdir" && printf '1\nmy name is Saul\nremember that my favourite colour is blue\nback\n0\n' | ./call_vars)
+echo "$output" | grep -q "Good to meet you, Saul"
+echo "$output" | grep -q "Kept. I will remember: my favourite colour is blue."
+output=$(cd "$memdir" && printf '1\nwhat is my name\nwhat do you know about me\nback\n0\n' | ./call_vars)
+echo "$output" | grep -q "You are Saul"
+echo "$output" | grep -q "favourite colour is blue"
+grep -q "^name: Saul$" "$memdir/call_vars_memory.txt"
+grep -q "^fact: my favourite colour is blue$" "$memdir/call_vars_memory.txt"
+rm -rf "$memdir"
+echo "Smoke test 4 OK."
+
+echo "Smoke test 5: Fox ecosystem, opinions, no-guess fallback..."
+output=$(printf '1\ntell me about FoxMail\nwhat do you think about AI\ndo you agree\nthis is a test\nback\n0\n' | /tmp/call_vars_check)
+echo "$output" | grep -q "like Outlook"
+echo "$output" | grep -q "My view on AI"
+echo "$output" | grep -q "Not automatically"
+echo "$output" | grep -q "will not guess at it"
+echo "Smoke test 5 OK."
+
+echo "Smoke test 6: Fox live news and weather..."
+output=$(printf '1\nwhat are the top news stories of today\nback\n0\n' | /tmp/call_vars_check)
+echo "$output" | grep -qE "Here are the top stories right now|I could not reach the news just now"
+output=$(printf '1\nwhat is the weather\nback\n0\n' | /tmp/call_vars_check)
+echo "$output" | grep -qE "In Flint, Michigan right now|I could not reach the weather just now"
+echo "Smoke test 6 OK."
+
 rm -f /tmp/call_vars_check
 echo "All CALL-VARS checks passed."

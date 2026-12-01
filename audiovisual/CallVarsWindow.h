@@ -36,6 +36,9 @@ private slots:
     void onSocketText(const QString& message);
     void onMicReady();
     void onVideoFrame(const QVideoFrame& frame);
+    void onNewsReady(const QString& text);
+    void onWeatherReady(const QString& text);
+    void onLiveFailed(const QString& what);
 
 private:
     void buildUi();
@@ -48,11 +51,18 @@ private:
     void playPcmChunk(const QByteArray& bytes);
     QString apiKey() const;
     QByteArray imageAsDataUrl(const QImage& image) const;
+    // Returns true when the text was answered locally (no live model call).
+    bool handleLocalCommand(const QString& text);
+    QString spatialStatus() const;
 
     FoxCharacter m_fox;
     FoxStorage m_storage;
+    FoxMemory m_memory;
     FoxMathEngine m_math;
     FoxMail m_mail;
+    FoxLive* m_live = nullptr;
+    FoxSpatial::VectorND m_position;
+    FoxSpatial::DimensionEngine m_dims;
 
     QWebSocket* m_socket = nullptr;
     QAudioSource* m_audioSource = nullptr;

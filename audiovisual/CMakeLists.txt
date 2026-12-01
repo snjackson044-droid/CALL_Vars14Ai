@@ -13,6 +13,7 @@ add_executable(CallVars
     CallVarsWindow.cpp
     FoxCore.h
     FoxCore.cpp
+    FoxSpatial.h
 )
 
 target_link_libraries(CallVars PRIVATE

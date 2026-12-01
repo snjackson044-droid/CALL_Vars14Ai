@@ -32,8 +32,12 @@ QAudioFormat pcmFormat() {
 }
 
 CallVarsWindow::CallVarsWindow(QWidget* parent)
-    : QMainWindow(parent), m_mail(m_storage) {
+    : QMainWindow(parent), m_memory(m_storage.dataDirectory()), m_mail(m_storage) {
     buildUi();
+    m_live = new FoxLive(this);
+    connect(m_live, &FoxLive::newsReady, this, &CallVarsWindow::onNewsReady);
+    connect(m_live, &FoxLive::weatherReady, this, &CallVarsWindow::onWeatherReady);
+    connect(m_live, &FoxLive::liveFailed, this, &CallVarsWindow::onLiveFailed);
     m_socket = new QWebSocket(QString(), QWebSocketProtocol::VersionLatest, this);
     connect(m_socket, &QWebSocket::connected, this, [this]() {
         m_connected = true;
@@ -43,10 +47,15 @@ CallVarsWindow::CallVarsWindow(QWidget* parent)
         QJsonObject session;
         session["type"] = "realtime";
         session["model"] = "gpt-realtime";
-        session["instructions"] = m_fox.systemIdentity()
+        QString instructions = m_fox.systemIdentity()
             + " You are in a live audiovisual conversation. Use camera frames when supplied. "
               "If the user interrupts, stop speaking and listen. Do not claim facial-expression "
-              "or gaze detection unless actually available from the frame.";
+              "or gaze detection unless actually available from the frame. "
+            + FoxKnowledge::context();
+        if (m_memory.hasMemory()) {
+            instructions += " What you remember about the user: " + m_memory.recallSummary() + ".";
+        }
+        session["instructions"] = instructions;
         session["output_modalities"] = QJsonArray{"audio", "text"};
         QJsonObject inputAudio;
         inputAudio["format"] = QJsonObject{{"type", "audio/pcm"}, {"rate", kSampleRate}};
@@ -137,7 +146,7 @@ void CallVarsWindow::buildUi() {
     right->addWidget(m_cameraPreview, 1);
     auto* mathBox = new QGroupBox("FOX MATH", central);
     auto* mathLayout = new QVBoxLayout(mathBox);
-    auto* mathHint = new QLabel("Type /math 12 * 4 in the message box to calculate locally.", mathBox);
+    auto* mathHint = new QLabel("Local commands — no key needed:\n/math 12 * 4 (Standard + FoxMath)\n/news — top stories right now\n/weather [city] — live forecast\n/remember <fact> — FOX keeps it\n/move <axis 0-6> <amount> · /rotate <a> <b> <deg> · /dims <3-7>", mathBox);
     mathHint->setWordWrap(true);
     mathLayout->addWidget(mathHint);
     right->addWidget(mathBox);
@@ -162,7 +171,10 @@ void CallVarsWindow::buildUi() {
     connect(m_cameraButton, &QPushButton::clicked, this, [this]() {
         if (m_camera) stopCamera(); else startCamera();
     });
-    appendTranscript("FOX", m_fox.greeting());
+    appendTranscript("FOX", m_fox.greeting(m_memory.name()));
+    if (m_memory.hasMemory()) {
+        appendTranscript("FOX", "I remember you: " + m_memory.recallSummary() + ".");
+    }
 }
 
 QString CallVarsWindow::apiKey() const {
@@ -198,17 +210,7 @@ void CallVarsWindow::sendText() {
     if (text.isEmpty()) return;
     m_message->clear();
     appendTranscript("YOU", text);
-    if (text.startsWith("/math ", Qt::CaseInsensitive)) {
-        const QString result = m_math.calculate(text.mid(6));
-        appendTranscript("FOX MATH", result);
-        m_storage.appendLog("MATH", text + " = " + result);
-        return;
-    }
-    if (text.startsWith("/draft ", Qt::CaseInsensitive)) {
-        const bool ok = m_mail.saveDraft(QStringLiteral("unspecified"), QStringLiteral("Call-Vars draft"), text.mid(7));
-        appendTranscript("FOX MAIL", ok ? "Draft saved locally." : "Could not save draft.");
-        return;
-    }
+    if (handleLocalCommand(text)) return;
     if (!m_connected) {
         appendTranscript("SYSTEM", "Connect FOX to send a live AI message.");
         return;
@@ -218,6 +220,170 @@ void CallVarsWindow::sendText() {
     sendJson(QJsonObject{{"type", "conversation.item.create"}, {"item", item}});
     sendJson(QJsonObject{{"type", "response.create"}});
     m_storage.appendLog("USER_TEXT", text);
+}
+
+// Local commands run without a key and without spending a model call.
+// Returns true when the text was answered locally.
+bool CallVarsWindow::handleLocalCommand(const QString& text) {
+    const QString low = text.toLower();
+    if (text.startsWith("/math ", Qt::CaseInsensitive)) {
+        const QString result = m_math.calculate(text.mid(6));
+        appendTranscript("FOX MATH", result);
+        m_storage.appendLog("MATH", text + " = " + result);
+        return true;
+    }
+    if (text.startsWith("/draft ", Qt::CaseInsensitive)) {
+        const bool ok = m_mail.saveDraft(QStringLiteral("unspecified"), QStringLiteral("Call-Vars draft"), text.mid(7));
+        appendTranscript("FOX MAIL", ok ? "Draft saved locally." : "Could not save draft.");
+        return true;
+    }
+    // Memory: teach, recall, name.
+    if (text.startsWith("/remember ", Qt::CaseInsensitive)) {
+        m_memory.addFact(text.mid(10).trimmed());
+        appendTranscript("FOX", "Kept. I will remember that.");
+        return true;
+    }
+    if (text.startsWith("/name ", Qt::CaseInsensitive)) {
+        m_memory.setName(text.mid(6).trimmed());
+        appendTranscript("FOX", "Good to meet you, " + m_memory.name() + ". I will remember that.");
+        return true;
+    }
+    if (text.compare("/memory", Qt::CaseInsensitive) == 0 ||
+        low.contains("what do you remember") || low.contains("what do you know about me")) {
+        appendTranscript("FOX", m_memory.hasMemory()
+            ? "Here is what I am holding for you: " + m_memory.recallSummary() + "."
+            : "You have not given me anything to remember yet. Say \"/remember ...\" or tell me your name.");
+        return true;
+    }
+    if (low.startsWith("my name is ") || low.startsWith("call me ")) {
+        const int skip = low.startsWith("my name is ") ? 11 : 8;
+        QString name = text.mid(skip).trimmed().split(' ').first();
+        if (!name.isEmpty()) {
+            name[0] = name[0].toUpper();
+            m_memory.setName(name);
+            appendTranscript("FOX", "Good to meet you, " + name + ". I will remember that.");
+            return true;
+        }
+    }
+    if (low.contains("what is my name") || low.contains("who am i")) {
+        appendTranscript("FOX", m_memory.name().isEmpty()
+            ? "You have not told me your name yet. Say \"my name is ...\" and I will hold onto it."
+            : "You are " + m_memory.name() + " — you told me yourself, and a fox does not forget a name given in his own den.");
+        return true;
+    }
+    // Live news and weather.
+    const bool wantsNews = (low.contains("news") &&
+        (low.contains("top") || low.contains("today") || low.contains("latest") ||
+         low.contains("headline") || low.contains("stories") || low.contains("happening"))) ||
+        low.trimmed() == "news" || low.trimmed() == "what is the news";
+    if (text.compare("/news", Qt::CaseInsensitive) == 0 || wantsNews) {
+        appendTranscript("FOX", "Checking the news…");
+        m_live->fetchNews();
+        return true;
+    }
+    if (text.startsWith("/weather", Qt::CaseInsensitive) || low.contains("weather")) {
+        const bool tomorrow = low.contains("tomorrow");
+        QString city;
+        const int inPos = low.indexOf("weather in ");
+        const int forPos = low.indexOf("weather for ");
+        if (inPos >= 0 || forPos >= 0) {
+            const int start = (inPos >= 0 ? inPos + 11 : forPos + 12);
+            QString rest = text.mid(start).trimmed();
+            rest.remove(QRegularExpression("\\s+tomorrow\\s*$", QRegularExpression::CaseInsensitiveOption));
+            city = rest.trimmed();
+        }
+        appendTranscript("FOX", "Checking the weather…");
+        m_live->fetchWeather(city, tomorrow);
+        return true;
+    }
+    // Ecosystem: Saul's world, answered locally.
+    const QString eco = FoxKnowledge::answer(text);
+    if (!eco.isEmpty()) {
+        appendTranscript("FOX", eco);
+        return true;
+    }
+    // Opinions: answered locally when offline; the live model handles
+    // them with the same stances when connected.
+    if (low.contains("what do you think") || low.contains("your opinion") ||
+        low.contains("do you agree") || low.contains("better than")) {
+        if (!m_connected) {
+            appendTranscript("FOX", FoxCharacter::opinionReply(text));
+            return true;
+        }
+    }
+    // 3D-7D spatial commands (the console program's engine, ported).
+    if (text.startsWith("/move ", Qt::CaseInsensitive)) {
+        const QStringList parts = text.mid(6).split(' ', Qt::SkipEmptyParts);
+        bool okAxis = false, okAmount = false;
+        const int axis = parts.value(0).toInt(&okAxis);
+        const double amount = parts.value(1).toDouble(&okAmount);
+        if (okAxis && okAmount && axis >= 0 && axis < FoxSpatial::kMaxDimensions) {
+            m_position[axis] += amount;
+            appendTranscript("FOX", "Fox moved. " + spatialStatus());
+        } else {
+            appendTranscript("FOX", "Use /move <axis 0-6> <amount> — axes are 0=X 1=Y 2=Z 3=W 4=V 5=U 6=T.");
+        }
+        return true;
+    }
+    if (text.startsWith("/rotate ", Qt::CaseInsensitive)) {
+        const QStringList parts = text.mid(8).split(' ', Qt::SkipEmptyParts);
+        bool okA = false, okB = false, okD = false;
+        const int a = parts.value(0).toInt(&okA);
+        const int b = parts.value(1).toInt(&okB);
+        const double deg = parts.value(2).toDouble(&okD);
+        if (okA && okB && okD) {
+            m_dims.rotatePlane(m_position, a, b, deg);
+            appendTranscript("FOX", "Fox rotated. " + spatialStatus());
+        } else {
+            appendTranscript("FOX", "Use /rotate <axis A> <axis B> <degrees>.");
+        }
+        return true;
+    }
+    if (text.startsWith("/dims ", Qt::CaseInsensitive)) {
+        bool ok = false;
+        const int d = text.mid(6).trimmed().toInt(&ok);
+        if (ok && m_dims.setDimensions(d)) {
+            appendTranscript("FOX", "Dimensional space set to " + QString::number(d) + "D. " + spatialStatus());
+        } else {
+            appendTranscript("FOX", "Choose between 3D and 7D: /dims 3 to /dims 7.");
+        }
+        return true;
+    }
+    if (text.compare("/where", Qt::CaseInsensitive) == 0 || low.contains("where is the fox")) {
+        appendTranscript("FOX", spatialStatus());
+        return true;
+    }
+    return false;
+}
+
+QString CallVarsWindow::spatialStatus() const {
+    QStringList coords;
+    for (int i = 0; i < m_dims.getDimensions(); ++i)
+        coords.push_back(QString::number(m_position[i], 'g', 4));
+    const auto projected = m_dims.project(m_position);
+    return QStringLiteral("Fox position (%1D): %2. Projected 3D: %3 %4 %5.")
+        .arg(m_dims.getDimensions(), coords.join(" "),
+             QString::number(projected[0], 'g', 4),
+             QString::number(projected[1], 'g', 4),
+             QString::number(projected[2], 'g', 4));
+}
+
+void CallVarsWindow::onNewsReady(const QString& text) {
+    appendTranscript("FOX", text);
+    m_storage.appendLog("LIVE_NEWS", text.left(200));
+}
+
+void CallVarsWindow::onWeatherReady(const QString& text) {
+    appendTranscript("FOX", text);
+    m_storage.appendLog("LIVE_WEATHER", text);
+}
+
+void CallVarsWindow::onLiveFailed(const QString& what) {
+    if (what == "news") {
+        appendTranscript("FOX", "I could not reach the news just now. The feed did not answer — try again in a moment.");
+    } else {
+        appendTranscript("FOX", "I could not reach the weather just now. The forecast service did not answer — try again in a moment.");
+    }
 }
 
 void CallVarsWindow::startAudio() {
