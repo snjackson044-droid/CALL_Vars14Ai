@@ -362,7 +362,7 @@ QString CallVarsWindow::spatialStatus() const {
         coords.push_back(QString::number(m_position[i], 'g', 4));
     const auto projected = m_dims.project(m_position);
     return QStringLiteral("Fox position (%1D): %2. Projected 3D: %3 %4 %5.")
-        .arg(m_dims.getDimensions(), coords.join(" "),
+        .arg(QString::number(m_dims.getDimensions()), coords.join(" "),
              QString::number(projected[0], 'g', 4),
              QString::number(projected[1], 'g', 4),
              QString::number(projected[2], 'g', 4));
